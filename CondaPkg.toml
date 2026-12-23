@@ -1,2 +1,2 @@
 [deps]
-tokenizers = ">=0.20"
+tokenizers = ">=0.20, <1"

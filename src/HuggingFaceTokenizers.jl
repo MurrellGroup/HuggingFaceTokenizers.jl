@@ -49,5 +49,9 @@ export decode
 export encode_batch
 export encode_batch_ids
 export decode_batch
+export token_to_id
+export id_to_token
+export get_vocab
+export get_vocab_size
 
 end

@@ -39,7 +39,8 @@ The result of encoding a text with [`encode`](@ref) or [`encode_batch`](@ref).
 
 # Fields
 - `ids::Vector{Int}`: the token IDs, starting at 0.
-- `tokens::Vector{String}`: the tokens, as they appear in the vocabulary.
+- `tokens::Vector{String}`: the token of each ID, as it appears in the vocabulary, or `""` if the ID
+  is not in it. Padding tokens are thus shown as the token of the `pad_id`, not as the `pad_token`.
 - `type_ids::Vector{Int}`: the segment each token belongs to, for models that take pairs of texts.
 - `attention_mask::Vector{Int}`: 0 for padding tokens and 1 for the others.
 
@@ -53,9 +54,13 @@ struct Encoding
 end
 
 function Encoding(tokenizer::Tokenizer, encoding::Py)
-    return Encoding(
-        pyconvert(Vector{Int}, encoding.ids),
-        pyconvert(Vector{String}, tokenizer.py_compiled.decode_tokens(encoding)),
+    ids = pyconvert(Vector{Int}, encoding.ids)
+    tokens = pyconvert(Vector{String}, tokenizer.py_compiled.decode_tokens(encoding))
+    if length(tokens) != length(ids)
+        # `decode_tokens` skips the IDs that are not in the vocabulary, which a `pad_id` can be
+        tokens = String[something(id_to_token(tokenizer, id), "") for id in ids]
+    end
+    return Encoding(ids, tokens,
         pyconvert(Vector{Int}, encoding.type_ids),
         pyconvert(Vector{Int}, encoding.attention_mask))
 end
@@ -121,8 +126,10 @@ encode(tokenizer::Tokenizer, text, pair; kwargs...) = encode(tokenizer, (text, p
 
 Decode a sequence of token IDs back into text.
 """
-function decode(tokenizer::Tokenizer, args...; kwargs...)
-    return pyconvert(String, tokenizer.py_compiled.decode(args...; kwargs...))
+function decode(tokenizer::Tokenizer, ids, args...; kwargs...)
+    # Python reads a list much faster than a wrapped Julia array
+    py_ids = ids isa AbstractVector ? pylist(ids) : ids
+    return pyconvert(String, tokenizer.py_compiled.decode(py_ids, args...; kwargs...))
 end
 
 """
@@ -190,7 +197,10 @@ token_to_id(tokenizer::Tokenizer, token) = pyconvert(Union{Int, Nothing}, tokeni
 
 The token with the given ID, or `nothing` if the ID is not in the vocabulary.
 """
-id_to_token(tokenizer::Tokenizer, id::Integer) = pyconvert(Union{String, Nothing}, tokenizer.py_compiled.id_to_token(id))
+function id_to_token(tokenizer::Tokenizer, id::Integer)
+    0 <= id <= typemax(UInt32) || return nothing
+    return pyconvert(Union{String, Nothing}, tokenizer.py_compiled.id_to_token(id))
+end
 
 """
     get_vocab(tokenizer::Tokenizer; with_added_tokens=true) -> Dict{String, Int}

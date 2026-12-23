@@ -57,7 +57,7 @@ decoded_text = decode(tokenizer, result.ids)
 println("Decoded: ", decoded_text)
 ```
 
-The result also has the `type_ids` and the `attention_mask` of the tokens. A pair of texts is encoded with `encode(tokenizer, text, pair)`.
+The result is a `HuggingFaceTokenizers.Encoding`, which also has the `type_ids` and the `attention_mask` of the tokens. A pair of texts is encoded with `encode(tokenizer, text, pair)`.
 
 #### Batch Processing
 
@@ -105,6 +105,8 @@ using PythonCall
 tokenizers = pyimport("tokenizers")
 encode_batch(tokenizer, texts; padding=tokenizers.Padding(), truncation=tokenizers.Truncation(max_length=512))
 ```
+
+`Padding()` pads with ID 0, which is right for BERT. For other tokenizers pass theirs, e.g. `tokenizers.Padding(pad_id=token_to_id(tokenizer, "<pad>"), pad_token="<pad>")`.
 
 To change the defaults, or any other setting, edit the Python tokenizer and wrap it again. Edits have no effect until then:
 

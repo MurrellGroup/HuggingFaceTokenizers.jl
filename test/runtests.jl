@@ -67,11 +67,70 @@ using Test
         @test decode_batch(tokenizer, ids_batch) == decode_batch(tokenizer, [result.ids for result in encode_batch(tokenizer, texts)])
     end
 
+    @testset "Encoding" begin
+        Padding = HuggingFaceTokenizers.tokenizers.Padding
+        tokenizer = from_pretrained(Tokenizer, "bert-base-uncased")
+
+        pair = encode(tokenizer, "a", "b")
+        @test pair isa HuggingFaceTokenizers.Encoding
+        VERSION >= v"1.11" && @test Base.ispublic(HuggingFaceTokenizers, :Encoding)
+        @test !Base.isexported(HuggingFaceTokenizers, :Encoding)
+        @test pair.tokens == ["[CLS]", "a", "[SEP]", "b", "[SEP]"]
+        @test pair.type_ids == [0, 0, 0, 1, 1]
+        @test pair.attention_mask == ones(5)
+        @test length(pair) == 5
+        @test encode_batch(tokenizer, ["a", ("a", "b")]) == [encode(tokenizer, "a"), pair]
+        @test hash(encode(tokenizer, "a", "b")) == hash(pair)
+        @test encode_batch(tokenizer, String[]) == []
+
+        (; tokens, ids) = encode(tokenizer, "Hello"; add_special_tokens=false)
+        @test tokens == ["hello"]
+        @test ids == [7592]
+
+        padded = encode(tokenizer, "Hello"; padding=Padding(length=5))
+        @test padded.tokens == ["[CLS]", "hello", "[SEP]", "[PAD]", "[PAD]"]
+        @test padded.attention_mask == [1, 1, 1, 0, 0]
+
+        padded = encode(tokenizer, "Hello"; padding=Padding(length=5, pad_id=10^6))
+        @test padded.ids == [101, 7592, 102, 10^6, 10^6]
+        @test padded.tokens == ["[CLS]", "hello", "[SEP]", "", ""]
+
+        # edits to the Python tokenizer apply once it is wrapped again
+        tokenizer.py_tokenizer.padding = Padding(length=5)
+        @test length(encode(tokenizer, "Hello")) == 3
+        @test encode(Tokenizer(tokenizer.py_tokenizer), "Hello").attention_mask == [1, 1, 1, 0, 0]
+    end
+
+    @testset "decode special tokens" begin
+        tokenizer = from_pretrained(Tokenizer, "bert-base-uncased")
+        ids = [101, 7592, 102]
+        @test decode(tokenizer, ids) == "hello"
+        @test decode(tokenizer, UInt16.(ids)) == decode(tokenizer, view(ids, 1:3)) == decode(tokenizer, (101, 7592)) == "hello"
+        @test decode(tokenizer, Int[]) == ""
+        @test decode(tokenizer, 7592:7593) == decode(tokenizer, [7592, 7593])
+        @test decode(tokenizer, ids; skip_special_tokens=false) == "[CLS] hello [SEP]"
+        @test decode_batch(tokenizer, [ids]; skip_special_tokens=false) == ["[CLS] hello [SEP]"]
+    end
+
+    @testset "Vocabulary" begin
+        tokenizer = from_pretrained(Tokenizer, "bert-base-uncased")
+        @test token_to_id(tokenizer, "hello") === 7592
+        @test token_to_id(tokenizer, "not a token") === nothing
+        @test id_to_token(tokenizer, 7592) == "hello"
+        @test all(id -> id_to_token(tokenizer, id) === nothing, (10^6, -1, 2^32))
+        vocab = get_vocab(tokenizer)
+        @test vocab isa Dict{String, Int}
+        @test vocab["hello"] == 7592
+        @test length(vocab) == get_vocab_size(tokenizer) == 30522
+        @test get_vocab_size(tokenizer; with_added_tokens=false) isa Int
+        @test repr(tokenizer) == "Tokenizer(WordPiece, vocab_size = 30522)"
+    end
+
     @testset "Python interop" begin
         PythonCall = HuggingFaceTokenizers.PythonCall
         tokenizer = from_pretrained(Tokenizer, "bert-base-uncased")
         @test PythonCall.ispy(tokenizer)
-        @test PythonCall.Py(tokenizer) === tokenizer.py_tokenizer
+        @test PythonCall.Py(tokenizer) === tokenizer.py_compiled
         f = PythonCall.pyeval("lambda tokenizer, text: tokenizer.encode(text).ids", Main)
         @test PythonCall.pyconvert(Vector{Int}, f(tokenizer, "Hello")) == encode(tokenizer, "Hello").ids
     end
